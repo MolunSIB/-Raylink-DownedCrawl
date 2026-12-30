@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<!-- DownedCrawl: MCM page downed_crawl -->
+<string_table>
+
+	<string id="ui_mcm_menu_downed_crawl">
+		<text>Crawl When Downed</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_desc_intro">
+		<text>Lets a wounded (downed) player crawl slowly until revived. Speed is a fraction of normal walking speed, respecting speed modifiers (outfit, weight, etc.).</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_enabled">
+		<text>Enable mod</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_enabled_desc">
+		<text>Turns crawling while downed on or off.</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_speed">
+		<text>Crawl speed</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_speed_desc">
+		<text>Fraction of the player's normal walking speed: 0 — cannot crawl, 0.33 — about a third, 1 — normal walking speed.</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_causes_title">
+		<text>Allow crawling when downed by:</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_gunfire">
+		<text>Gunfire</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_gunfire_desc">
+		<text>Bullets and fragments (gunshot wounds).</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_melee">
+		<text>Melee and mutants</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_melee_desc">
+		<text>Strikes, knives, axes, mutant attacks (strike, wound).</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_explosion">
+		<text>Explosions</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_explosion_desc">
+		<text>Grenades, mines, exploding barrels, etc.</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_fire">
+		<text>Fire and burns</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_fire_desc">
+		<text>Burns from fire (campfires, fire anomalies).</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_electro">
+		<text>Electricity</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_electro_desc">
+		<text>Electro anomalies and discharges.</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_chemical">
+		<text>Chemical burns</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_chemical_desc">
+		<text>Chemical anomalies and acid damage.</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_radiation">
+		<text>Radiation</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_radiation_desc">
+		<text>Radiation damage.</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_psy">
+		<text>Psy influence</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_psy_desc">
+		<text>Psy anomalies, controller, etc.</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_other">
+		<text>Other causes</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_other_desc">
+		<text>Blood loss, scripted causes and anything not listed above.</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_hardmode">
+		<text>Bleed-out mode: crawling speeds up blood loss</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_hardmode_desc">
+		<text>While crawling, the time left before bleeding out is shortened (the rate is set by the slider below; by default 1 second of blood per 1 second of crawling). Not while a teammate is reviving you.</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_drain_rate">
+		<text>Blood loss rate in bleed-out mode</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_drain_rate_desc">
+		<text>Seconds of blood supply spent per second of crawling: 0 — none, 1 — as in the default bleed-out mode, 3 — three times faster. Only applies when bleed-out mode is on.</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_limit_back_strafe">
+		<text>Slow down crawling backwards and sideways</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_limit_back_strafe_desc">
+		<text>Crawling backwards and sideways is slower than forwards: backwards — x0.55 multiplier (like running backwards in the game), sideways — x0.7. On by default.</text>
+	</string>
+
+</string_table>

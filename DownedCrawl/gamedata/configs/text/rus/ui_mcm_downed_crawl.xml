@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<!-- DownedCrawl: MCM page downed_crawl -->
+<string_table>
+
+	<string id="ui_mcm_menu_downed_crawl">
+		<text>Ползать после ранения</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_desc_intro">
+		<text>Позволяет раненому (лежачему) игроку медленно ползти, пока его не поднимут на ноги. Скорость — доля от обычной скорости ходьбы с учётом модификаторов (экипировка, вес и т. д.).</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_enabled">
+		<text>Включить модификацию</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_enabled_desc">
+		<text>Включает или отключает возможность ползать после ранения.</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_speed">
+		<text>Скорость ползания</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_speed_desc">
+		<text>Доля от обычной скорости ходьбы игрока: 0 — не ползёт, 0,33 — примерно треть, 1 — как при обычной ходьбе.</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_causes_title">
+		<text>Разрешить ползание при ранении от:</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_gunfire">
+		<text>Огнестрельного оружия</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_gunfire_desc">
+		<text>Пули и осколки (огнестрельные ранения).</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_melee">
+		<text>Рукопашного боя и мутантов</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_melee_desc">
+		<text>Удары, ножи, топоры, атаки мутантов (удар, рана).</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_explosion">
+		<text>Взрывов</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_explosion_desc">
+		<text>Гранаты, мины, взрывающиеся бочки и т. д.</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_fire">
+		<text>Огня и ожогов</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_fire_desc">
+		<text>Ожоги от огня (костры, огненные аномалии).</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_electro">
+		<text>Электричества</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_electro_desc">
+		<text>Электроаномалии и разряды.</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_chemical">
+		<text>Химических ожогов</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_chemical_desc">
+		<text>Химические аномалии и кислотные повреждения.</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_radiation">
+		<text>Радиации</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_radiation_desc">
+		<text>Радиационные повреждения.</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_psy">
+		<text>Пси-воздействия</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_psy_desc">
+		<text>Пси-аномалии, контроллер и т. д.</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_other">
+		<text>Прочих причин</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_allow_other_desc">
+		<text>Потеря крови, скриптовые причины и всё, что не вошло в другие категории.</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_hardmode">
+		<text>Режим вытекания: ползание ускоряет потерю крови</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_hardmode_desc">
+		<text>Пока игрок ползёт, оставшееся время до истечения крови сокращается (скорость задаётся ползунком ниже; по умолчанию 1 секунда крови за 1 секунду ползания). Пока напарник поднимает игрока, время не тратится.</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_drain_rate">
+		<text>Скорость потери крови в режиме вытекания</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_drain_rate_desc">
+		<text>Сколько секунд запаса крови тратится за 1 секунду ползания: 0 — не тратится, 1 — как в обычном режиме вытекания, 3 — втрое быстрее. Действует только при включённом режиме вытекания.</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_limit_back_strafe">
+		<text>Замедление при движении ползком назад и вбок</text>
+	</string>
+	<string id="ui_mcm_downed_crawl_limit_back_strafe_desc">
+		<text>Ползание назад и вбок медленнее, чем вперёд: назад — множитель 0,55 (как при беге спиной в игре), вбок — 0,7. Включено по умолчанию.</text>
+	</string>
+
+</string_table>

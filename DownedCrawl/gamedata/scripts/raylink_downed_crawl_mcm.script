@@ -1,0 +1,53 @@
+-- MCM page for DownedCrawl (see raylink_downed_crawl.script)
+
+local defaults = {
+	["enabled"] = true,
+	["speed"] = 0.33,
+	["hardmode"] = false,
+	["drain_rate"] = 1.0,
+	["limit_back_strafe"] = true,
+	["allow_gunfire"] = true,
+	["allow_melee"] = true,
+	["allow_explosion"] = true,
+	["allow_fire"] = true,
+	["allow_electro"] = true,
+	["allow_chemical"] = true,
+	["allow_radiation"] = true,
+	["allow_psy"] = true,
+	["allow_other"] = true,
+}
+
+function on_mcm_load()
+	local options = {
+		id = "downed_crawl",
+		sh = true,
+		gr = {
+			{ id = "title", type = "slide", link = "ui_options_slider_player", text = "ui_mcm_menu_downed_crawl", size = {512, 50}, spacing = 20 },
+			{ id = "desc_intro", type = "desc", text = "ui_mcm_downed_crawl_desc_intro" },
+
+			{ id = "enabled", type = "check", val = 1, def = defaults["enabled"] },
+			{ id = "speed", type = "track", val = 2, min = 0, max = 1, step = 0.01, prec = 2, def = defaults["speed"] },
+
+			{ id = "separator1", type = "line" },
+			{ id = "causes_title", type = "desc", clr = {200, 200, 255, 200}, text = "ui_mcm_downed_crawl_causes_title" },
+
+			{ id = "allow_gunfire", type = "check", val = 1, def = defaults["allow_gunfire"] },
+			{ id = "allow_melee", type = "check", val = 1, def = defaults["allow_melee"] },
+			{ id = "allow_explosion", type = "check", val = 1, def = defaults["allow_explosion"] },
+			{ id = "allow_fire", type = "check", val = 1, def = defaults["allow_fire"] },
+			{ id = "allow_electro", type = "check", val = 1, def = defaults["allow_electro"] },
+			{ id = "allow_chemical", type = "check", val = 1, def = defaults["allow_chemical"] },
+			{ id = "allow_radiation", type = "check", val = 1, def = defaults["allow_radiation"] },
+			{ id = "allow_psy", type = "check", val = 1, def = defaults["allow_psy"] },
+			{ id = "allow_other", type = "check", val = 1, def = defaults["allow_other"] },
+
+			{ id = "separator2", type = "line" },
+			{ id = "hardmode", type = "check", val = 1, def = defaults["hardmode"] },
+			{ id = "drain_rate", type = "track", val = 2, min = 0, max = 3, step = 0.05, prec = 2, def = defaults["drain_rate"] },
+
+			{ id = "separator3", type = "line" },
+			{ id = "limit_back_strafe", type = "check", val = 1, def = defaults["limit_back_strafe"] },
+		}
+	}
+	return options
+end

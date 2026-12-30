@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<!-- DownedCrawl: on-screen hint -->
+<string_table>
+
+	<string id="st_downed_crawl_hint">
+		<text>Crawl to survive</text>
+	</string>
+
+</string_table>

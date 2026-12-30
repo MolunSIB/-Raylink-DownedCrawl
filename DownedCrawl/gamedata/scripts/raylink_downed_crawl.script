@@ -1,0 +1,611 @@
+--[[
+	DownedCrawl for RayLink Co-op (build b93, GAMMA 0.9.5)
+
+	Lets a wounded (downed) player crawl slowly while waiting for a revive.
+	Settings live in MCM (page id "downed_crawl"); see raylink_downed_crawl_mcm.script.
+
+	How it works:
+	  - RayLink's coop.life_of(0) reports "wounded" while the player is down.
+	  - Movement keys (their current bindings) move the downed actor along the ground
+	    relative to the camera; walls, ledges and gaps are checked with ray_pick.
+	  - Speed is a fraction of the player's current normal walking speed
+	    (walk_accel * run_coef / 10), so GAMMA speed modifiers (outfit, weight, ...) apply.
+	  - Optional restriction: crawling backwards and sideways is slower, like walking
+	    backwards / strafing in the base game.
+	  - Hard mode drains bleed-out time while actually crawling: a small health hit is
+	    turned by RayLink's own downed-damage hook into a shorter bleed-out timer.
+	    How fast it drains is set by the MCM slider ("drain_rate").
+	  - A small blinking hint in the style of RayLink's downed HUD shows beside the
+	    bleed-out ring while crawling is allowed.
+]]
+
+local DEFAULTS = {
+	enabled = true,
+	speed = 0.33,
+	hardmode = false,
+	drain_rate = 1.0,
+	limit_back_strafe = true,
+	allow_gunfire = true,
+	allow_melee = true,
+	allow_explosion = true,
+	allow_fire = true,
+	allow_electro = true,
+	allow_chemical = true,
+	allow_radiation = true,
+	allow_psy = true,
+	allow_other = true,
+}
+
+local OPTION_KEYS = {
+	"enabled", "speed", "hardmode", "drain_rate", "limit_back_strafe",
+	"allow_gunfire", "allow_melee", "allow_explosion", "allow_fire",
+	"allow_electro", "allow_chemical", "allow_radiation", "allow_psy", "allow_other",
+}
+
+local MCM_PAGE = "downed_crawl"
+local MAX_SPEED = 1
+local MAX_DRAIN_RATE = 3
+
+-- Crawling geometry (metres)
+local WALL_FLAGS = 3          -- rqtObject (1) + rqtStatic (2)
+local WALL_HEIGHT = 0.45      -- height of the horizontal wall probe above the actor's feet
+local BODY_RADIUS = 0.35      -- gap kept to walls / obstacles
+local GROUND_UP = 0.8         -- ground probe starts this far above the actor's feet
+local MAX_CLIMB = 0.35        -- highest step the actor can crawl onto
+local MAX_DROP = 0.35         -- deepest drop the actor can crawl down
+local MAX_SUBSTEP = 0.12      -- longest collision-checked movement in one go
+local MAX_FRAME_DT = 0.1      -- clamp frame delta to 100 ms
+
+-- Backward / sideways restriction.
+-- Backwards uses the engine's run_back_coef / run_coef ratio (1.33 / 2.41 in actor.ltx),
+-- sideways a fixed factor (the base game does not slow strafing while walking).
+local STRAFE_MULT = 0.7
+local FALLBACK_BACK_MULT = 1.33 / 2.41
+
+-- Hard mode: extra bleed-out seconds lost per real second of crawling at drain_rate = 1.
+local DRAIN_PER_SEC = 1.0
+-- 0.01 health = 1 s of bleed-out in RayLink (kDamageMsPerHealth = 100000).
+-- Applied in 0.002 chunks because RayLink rounds the damage to whole milli-health.
+local DRAIN_CHUNK = 0.002
+
+-- How long after a hit its type is still considered the cause of going down.
+local HIT_MEMORY_MS = 3000
+
+-- actor.ltx defaults: walk_accel 11.5 * run_coef 2.41 / 10
+local FALLBACK_WALK_SPEED = 2.7715
+
+local cfg = {}
+for k, v in pairs(DEFAULTS) do cfg[k] = v end
+
+local pick_wall
+local pick_ground
+local last_hit_kind
+local last_hit_at = 0
+local prev_life
+local cause
+local drain_acc = 0
+local registered = false
+
+local function log(fmt, ...)
+	printf("[downed_crawl] " .. fmt, ...)
+end
+
+-------------------------------------------------------------------------------
+-- MCM config
+-------------------------------------------------------------------------------
+
+local function read_option(key)
+	local def = DEFAULTS[key]
+	local ui = rawget(_G, "ui_mcm")
+	if ui and type(ui.get) == "function" then
+		local ok, v = pcall(ui.get, MCM_PAGE .. "/" .. key)
+		if ok and v ~= nil then
+			if type(def) == "boolean" then
+				return not (v == false or v == 0 or v == "false")
+			elseif key == "speed" then
+				v = tonumber(v)
+				if v then
+					if v < 0 then v = 0 elseif v > MAX_SPEED then v = MAX_SPEED end
+					return v
+				end
+			elseif key == "drain_rate" then
+				v = tonumber(v)
+				if v then
+					if v < 0 then v = 0 elseif v > MAX_DRAIN_RATE then v = MAX_DRAIN_RATE end
+					return v
+				end
+			end
+		end
+	end
+	return def
+end
+
+local function refresh_config()
+	for i = 1, #OPTION_KEYS do
+		local key = OPTION_KEYS[i]
+		cfg[key] = read_option(key)
+	end
+end
+
+-------------------------------------------------------------------------------
+-- RayLink state
+-------------------------------------------------------------------------------
+
+local function current_life()
+	local c = rawget(_G, "coop")
+	if not (c and c.life_of) then return nil end
+	local ok, life = pcall(c.life_of, 0)
+	if ok then return life end
+	return nil
+end
+
+local function being_revived()
+	-- Only poll when the stock Lua down-HUD is present: polling coop.revive_progress
+	-- tells the engine a Lua HUD draws the down state.
+	if rawget(_G, "coop_hud_revive") == nil then return false end
+	local c = rawget(_G, "coop")
+	if not (c and c.revive_progress) then return false end
+	local ok, p = pcall(c.revive_progress)
+	return ok and type(p) == "table" and p.revived_by ~= nil
+end
+
+local function kind_of_hit(h)
+	if h == nil then return "other" end
+	if h == hit.fire_wound then return "gunfire" end
+	if h == hit.wound or h == hit.strike then return "melee" end
+	if h == hit.explosion then return "explosion" end
+	-- eHitTypeWound_2 (knife's alternative hit type, enum value 9) may have no Lua constant
+	if hit.wound_2 ~= nil then
+		if h == hit.wound_2 then return "melee" end
+	elseif h == 9 then
+		return "melee"
+	end
+	if h == hit.burn or h == hit.light_burn then return "fire" end
+	if h == hit.shock then return "electro" end
+	if h == hit.chemical_burn then return "chemical" end
+	if h == hit.radiation then return "radiation" end
+	if h == hit.telepatic then return "psy" end
+	return "other"
+end
+
+local function actor_on_before_hit(hitinfo, bone_id, flags)
+	if not hitinfo then return end
+	-- Record the type even if another GAMMA script zeroes hit power later: GAMMA's damage
+	-- balancer applies damage itself, and the hit type is still the cause of going down.
+	last_hit_kind = kind_of_hit(hitinfo.type)
+	last_hit_at = time_global()
+end
+
+-------------------------------------------------------------------------------
+-- On-screen hint (RayLink style, next to the bleed-out ring)
+-------------------------------------------------------------------------------
+
+local HUD_XML = "ui_downed_crawl_hint.xml"
+local HUD_STRING_ID = "st_downed_crawl_hint"
+local HUD_STRING_FALLBACK = "you can crawl"
+local HUD_COLOR = { 240, 176, 76 } -- RayLink amber (coop_hud_revive C_AMBER)
+local HUD_SHADOW_ALPHA = 0.7
+local HUD_BLINK_MS = 1500
+local HUD_ALPHA_MIN = 0.25
+local HUD_ALPHA_MAX = 0.95
+
+-- Same placement base as RayLink's downed HUD (coop_hud_revive): 1024x768 units,
+-- sizes in px at 768 high, times kx across.
+local HUD_CX, HUD_CY = 512, 384
+local HUD_DOWN_R = 30           -- fallback bleed-out ring radius
+local HUD_GAP = 10              -- gap between the ring and the hint
+local HUD_W = 200
+local HUD_H = 16
+
+local hint_win
+local hint_show = false
+local hint_label
+local hint_v2
+local hint_failed = false
+
+local function hint_translate()
+	if hint_label then return hint_label end
+	local g = rawget(_G, "game")
+	local f = g and g.translate_string
+	if type(f) == "function" then
+		local ok, s = pcall(f, HUD_STRING_ID)
+		if ok and type(s) == "string" and s ~= "" and s ~= HUD_STRING_ID then
+			hint_label = s
+			return s
+		end
+	end
+	return HUD_STRING_FALLBACK
+end
+
+local function hint_metrics()
+	local dev = device()
+	local W, H = dev.width, dev.height
+	return { W = W, H = H, kx = 1024 * H / (768 * W), px = 1024 / W, py = 768 / H }
+end
+
+local function hint_hud_visible()
+	local f = rawget(_G, "main_hud_shown")
+	if not f then return true end
+	local ok, v = pcall(f)
+	return not ok or v == true
+end
+
+local function hint_ring_radius()
+	local rev = rawget(_G, "coop_hud_revive")
+	if rev and type(rev.layout) == "function" then
+		local ok, L = pcall(rev.layout)
+		if ok and type(L) == "table" and type(L.down_r) == "number" then return L.down_r end
+	end
+	return HUD_DOWN_R
+end
+
+local function w_place(w, x, y, width, height)
+	if w.x ~= x or w.y ~= y then
+		hint_v2 = hint_v2 or vector2()
+		w.e:SetWndPos(hint_v2:set(x, y))
+		w.x, w.y = x, y
+	end
+	if w.w ~= width or w.h ~= height then
+		hint_v2 = hint_v2 or vector2()
+		w.e:SetWndSize(hint_v2:set(width, height))
+		w.w, w.h = width, height
+	end
+end
+
+local function w_show(w, on)
+	on = on and true or false
+	if w.shown ~= on then
+		w.shown = on
+		w.e:Show(on)
+	end
+end
+
+local function w_color(w, c)
+	if w.color ~= c then
+		w.color = c
+		w.e:SetTextColor(c)
+	end
+end
+
+class "UIRaylinkDownedCrawlHint" (CUIScriptWnd)
+
+function UIRaylinkDownedCrawlHint:__init() super()
+	local xml = CScriptXmlInit()
+	xml:ParseFile(HUD_XML)
+	-- the shadow is created first: it is drawn under the text
+	self.sh = { e = xml:InitTextWnd("hint", self) }
+	self.tx = { e = xml:InitTextWnd("hint", self) }
+	w_show(self.sh, false)
+	w_show(self.tx, false)
+	self.size_w, self.size_h, self.down_r = nil, nil, nil
+end
+
+function UIRaylinkDownedCrawlHint:__finalize()
+end
+
+function UIRaylinkDownedCrawlHint:Relayout(m, down_r)
+	local kx = m.kx
+	local x = HUD_CX + (down_r + HUD_GAP) * kx
+	local y = HUD_CY - HUD_H / 2
+	local w = HUD_W * kx
+	w_place(self.tx, x, y, w, HUD_H)
+	w_place(self.sh, x + m.px, y + m.py, w, HUD_H)
+end
+
+function UIRaylinkDownedCrawlHint:Update()
+	CUIScriptWnd.Update(self)
+	local tg = time_global()
+	if not (hint_show and hint_hud_visible()) then
+		w_show(self.tx, false)
+		w_show(self.sh, false)
+		return
+	end
+	local m = hint_metrics()
+	local down_r = hint_ring_radius()
+	if self.size_w ~= m.W or self.size_h ~= m.H or self.down_r ~= down_r then
+		self.size_w, self.size_h, self.down_r = m.W, m.H, down_r
+		self:Relayout(m, down_r)
+	end
+	local text = hint_translate()
+	if self.text ~= text then
+		self.text = text
+		self.tx.e:SetText(text)
+		self.sh.e:SetText(text)
+	end
+	-- soft blinking in the style of the RayLink downed HUD
+	local phase = (tg % HUD_BLINK_MS) / HUD_BLINK_MS
+	local a = HUD_ALPHA_MIN + (HUD_ALPHA_MAX - HUD_ALPHA_MIN) * (0.5 + 0.5 * math.sin(phase * 2 * math.pi))
+	local ca = math.floor(a * 255 + 0.5)
+	w_color(self.tx, GetARGB(ca, HUD_COLOR[1], HUD_COLOR[2], HUD_COLOR[3]))
+	w_color(self.sh, GetARGB(math.floor(ca * HUD_SHADOW_ALPHA + 0.5), 0, 0, 0))
+	w_show(self.tx, true)
+	w_show(self.sh, true)
+end
+
+local function hint_set(on)
+	hint_show = on and true or false
+	if not hint_show or hint_win or hint_failed then return end
+	local ok, err = pcall(function()
+		hint_win = UIRaylinkDownedCrawlHint()
+		get_hud():AddDialogToRender(hint_win)
+	end)
+	if not ok then
+		hint_win = nil
+		hint_failed = true
+		log("hint overlay failed: %s", tostring(err))
+	end
+end
+
+local function hint_close()
+	hint_show = false
+	hint_failed = false
+	if not hint_win then return end
+	local w = hint_win
+	hint_win = nil
+	pcall(function() get_hud():RemoveDialogToRender(w) end)
+end
+
+-------------------------------------------------------------------------------
+-- Input / geometry
+-------------------------------------------------------------------------------
+
+local function key_down(action)
+	local dik = bind_to_dik(action)
+	if not dik or dik <= 0 then return false end
+	return key_state(dik) and true or false
+end
+
+local function back_mult(actor)
+	local ok1, back = pcall(actor.get_actor_runback_coef, actor)
+	local ok2, run = pcall(actor.get_actor_run_coef, actor)
+	if ok1 and ok2 and type(back) == "number" and type(run) == "number" and back > 0 and run > 0 then
+		local m = back / run
+		if m < 0.2 then m = 0.2 elseif m > 1 then m = 1 end
+		return m
+	end
+	return FALLBACK_BACK_MULT
+end
+
+-- Returns a normalized horizontal (x, z) direction and a speed scale, or nil when not moving.
+-- With limit_back_strafe on, crawling backwards (engine runback/run ratio) and sideways
+-- (STRAFE_MULT) is slower, like walking in the base game.
+local function input_dir(actor)
+	local fwd = (key_down(key_bindings.kFWD) and 1 or 0) - (key_down(key_bindings.kBACK) and 1 or 0)
+	local strafe = (key_down(key_bindings.kR_STRAFE) and 1 or 0) - (key_down(key_bindings.kL_STRAFE) and 1 or 0)
+	if fwd == 0 and strafe == 0 then return nil end
+
+	local cam = device().cam_dir
+	local fx, fz = cam.x, cam.z
+	local flen = math.sqrt(fx * fx + fz * fz)
+	if flen < 1e-4 then
+		-- Looking straight up or down: fall back to the actor's facing direction.
+		local f = actor:direction()
+		fx, fz = f.x, f.z
+		flen = math.sqrt(fx * fx + fz * fz)
+		if flen < 1e-4 then return nil end
+	end
+	fx, fz = fx / flen, fz / flen
+
+	-- Camera right vector on the ground plane: cross(up, forward) = (fz, 0, -fx)
+	local rx, rz = fz, -fx
+	local dx = fx * fwd + rx * strafe
+	local dz = fz * fwd + rz * strafe
+	local dlen = math.sqrt(dx * dx + dz * dz)
+	if dlen < 1e-4 then return nil end
+	dx, dz = dx / dlen, dz / dlen
+
+	local scale = 1
+	if cfg.limit_back_strafe == true then
+		local f = fx * dx + fz * dz -- forward component of the move direction
+		local s = rx * dx + rz * dz -- right component
+		local af = f >= 0 and f or f * back_mult(actor)
+		local as = s * STRAFE_MULT
+		scale = math.sqrt(af * af + as * as)
+		if scale < 0.05 then scale = 0.05 end
+	end
+	return dx, dz, scale
+end
+
+local function ensure_picks()
+	if not pick_wall then pick_wall = ray_pick() end
+	if not pick_ground then pick_ground = ray_pick() end
+end
+
+local function ground_at(actor, x, z, from_y)
+	pick_ground:set_position(vector():set(x, from_y + GROUND_UP, z))
+	pick_ground:set_direction(vector():set(0, -1, 0))
+	pick_ground:set_range(GROUND_UP + MAX_DROP + 0.05)
+	pick_ground:set_flags(WALL_FLAGS)
+	pick_ground:set_ignore_object(actor)
+	if not pick_ground:query() then return nil end
+	local gy = from_y + GROUND_UP - pick_ground:get_distance()
+	local diff = gy - from_y -- > 0: step up, < 0: drop down
+	if diff > MAX_CLIMB or diff < -MAX_DROP then return nil end
+	return gy
+end
+
+local function wall_blocked(actor, x, y, z, dx, dz, len)
+	pick_wall:set_position(vector():set(x, y + WALL_HEIGHT, z))
+	pick_wall:set_direction(vector():set(dx, 0, dz))
+	pick_wall:set_range(len + BODY_RADIUS)
+	pick_wall:set_flags(WALL_FLAGS)
+	pick_wall:set_ignore_object(actor)
+	return pick_wall:query() and true or false
+end
+
+-- One collision-checked step in unit direction (dx, dz) of length len.
+local function try_step(actor, x, y, z, dx, dz, len)
+	if len <= 0 then return nil end
+	if wall_blocked(actor, x, y, z, dx, dz, len) then return nil end
+	local tx, tz = x + dx * len, z + dz * len
+	local gy = ground_at(actor, tx, tz, y)
+	if not gy then return nil end
+	return tx, gy, tz
+end
+
+-- Moves along (dirx, dirz) by distance, sub-stepping and sliding along walls.
+-- Returns the new position and how much distance was actually covered.
+local function move_crawl(actor, x, y, z, dirx, dirz, distance)
+	local moved = 0
+	local remaining = distance
+	while remaining > 0.00001 do
+		local step = remaining
+		if step > MAX_SUBSTEP then step = MAX_SUBSTEP end
+
+		local nx, ny, nz = try_step(actor, x, y, z, dirx, dirz, step)
+		if nx then
+			x, y, z = nx, ny, nz
+			moved = moved + step
+		else
+			-- Blocked: slide along the world axes using the direction's components.
+			local sx = dirx >= 0 and 1 or -1
+			local sz = dirz >= 0 and 1 or -1
+			local ax, az = math.abs(dirx), math.abs(dirz)
+			local any = false
+			if ax > 0.001 then
+				local tx, ty, tz = try_step(actor, x, y, z, sx, 0, step * ax)
+				if tx then
+					x, y, z = tx, ty, tz
+					moved = moved + step * ax
+					any = true
+				end
+			end
+			if az > 0.001 then
+				local tx, ty, tz = try_step(actor, x, y, z, 0, sz, step * az)
+				if tx then
+					x, y, z = tx, ty, tz
+					moved = moved + step * az
+					any = true
+				end
+			end
+			if not any then break end
+		end
+
+		remaining = remaining - step
+	end
+	return x, y, z, moved
+end
+
+local function walk_speed(actor)
+	local ok1, accel = pcall(actor.get_actor_walk_accel, actor)
+	local ok2, run = pcall(actor.get_actor_run_coef, actor)
+	if ok1 and ok2 and type(accel) == "number" and type(run) == "number" and accel > 0 and run > 0 then
+		-- PHMovementControl::Calculate uses maximum velocity = acceleration / 10,
+		-- and forward walking acceleration = walk_accel * run_coef.
+		return accel * run * 0.1
+	end
+	return FALLBACK_WALK_SPEED
+end
+
+-------------------------------------------------------------------------------
+-- Main update
+-------------------------------------------------------------------------------
+
+local function actor_on_update()
+	local actor = db.actor
+	if not actor then
+		hint_close()
+		prev_life = nil
+		cause = nil
+		drain_acc = 0
+		return
+	end
+
+	local life = current_life()
+	if life ~= "wounded" then
+		hint_close()
+		if prev_life == "wounded" then
+			log("no longer wounded")
+		end
+		prev_life = life
+		cause = nil
+		drain_acc = 0
+		return
+	end
+
+	if prev_life ~= "wounded" then
+		refresh_config()
+		local now = time_global()
+		if last_hit_kind and (now - last_hit_at) <= HIT_MEMORY_MS then
+			cause = last_hit_kind
+		else
+			cause = "other"
+		end
+		drain_acc = 0
+		local allowed = cfg.enabled == true and cfg["allow_" .. cause] == true
+		log("wounded: cause=%s crawl=%s", tostring(cause), tostring(allowed))
+	end
+	prev_life = life
+
+	local allowed = cfg.enabled == true and cfg["allow_" .. (cause or "other")] == true and cfg.speed > 0
+	hint_set(allowed)
+	if not allowed then
+		drain_acc = 0
+		return
+	end
+
+	local dirx, dirz, dir_scale = input_dir(actor)
+	if not dirx then
+		drain_acc = 0
+		return
+	end
+
+	ensure_picks()
+
+	local dt_ms = device().time_delta
+	if not dt_ms or dt_ms <= 0 then dt_ms = 16 end
+	if dt_ms > MAX_FRAME_DT * 1000 then dt_ms = MAX_FRAME_DT * 1000 end
+	local dt = dt_ms * 0.001
+
+	local speed = walk_speed(actor) * cfg.speed * dir_scale
+	if speed <= 0 then return end
+
+	local pos = actor:position()
+	local x, y, z, moved = move_crawl(actor, pos.x, pos.y, pos.z, dirx, dirz, speed * dt)
+	if moved > 0.0005 then
+		actor:set_actor_position(vector():set(x, y, z), true, true)
+
+		local rate = cfg.drain_rate or 0
+		if cfg.hardmode == true and rate > 0 and not being_revived() then
+			drain_acc = drain_acc + rate * DRAIN_PER_SEC * dt * 0.01
+			while drain_acc >= DRAIN_CHUNK do
+				drain_acc = drain_acc - DRAIN_CHUNK
+				actor:change_health(-DRAIN_CHUNK)
+			end
+		else
+			drain_acc = 0
+		end
+	else
+		drain_acc = 0
+	end
+end
+
+-------------------------------------------------------------------------------
+-- Callbacks
+-------------------------------------------------------------------------------
+
+local function on_option_change(mcm)
+	if mcm then
+		refresh_config()
+	end
+end
+
+local function actor_on_net_destroy()
+	hint_close()
+end
+
+function on_game_start()
+	if registered then return end
+	registered = true
+	RegisterScriptCallback("actor_on_update", actor_on_update)
+	RegisterScriptCallback("actor_on_before_hit", actor_on_before_hit)
+	RegisterScriptCallback("on_option_change", on_option_change)
+	RegisterScriptCallback("actor_on_net_destroy", actor_on_net_destroy)
+end
+
+-- Optional diagnostics for the console / coop_status: prints the cached settings and state.
+function print_status()
+	log("enabled=%s speed=%s hardmode=%s drain_rate=%s back_limit=%s | life=%s cause=%s hint=%s",
+		tostring(cfg.enabled), tostring(cfg.speed), tostring(cfg.hardmode), tostring(cfg.drain_rate),
+		tostring(cfg.limit_back_strafe), tostring(prev_life), tostring(cause), tostring(hint_show))
+end

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<!-- DownedCrawl: the small hint beside the bleed-out ring (scripts\raylink_downed_crawl.script).
+     The script places the window and sets its text and colour every frame. -->
+<w>
+	<hint x="0" y="0" width="200" height="16">
+		<text complex_mode="0" r="240" g="176" b="76" align="l" vert_align="c" font="letterica16"/>
+	</hint>
+</w>
