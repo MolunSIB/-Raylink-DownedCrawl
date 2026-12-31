@@ -85,6 +85,10 @@ local prev_life
 local cause
 local drain_acc = 0
 local registered = false
+-- Last movement attempt, shown by print_status()
+local last_dir
+local last_moved = 0
+local moved_noted = false
 
 local function log(fmt, ...)
 	printf("[downed_crawl] " .. fmt, ...)
@@ -349,10 +353,21 @@ end
 -- Input / geometry
 -------------------------------------------------------------------------------
 
-local function key_down(action)
-	local dik = bind_to_dik(action)
+-- key_state() returns the engine's BOOL: a number 0/1 in Anomaly, where 0 is truthy in Lua,
+-- so it must be compared by value (some builds may hand back a boolean instead).
+local function key_pressed(dik)
 	if not dik or dik <= 0 then return false end
-	return key_state(dik) and true or false
+	local s = key_state(dik)
+	if s == true then return true end
+	if type(s) == "number" then return s ~= 0 end
+	return false
+end
+
+-- Primary and secondary bindings of an action both work.
+local function key_down(action)
+	if key_pressed(bind_to_dik(action, 0)) then return true end
+	if key_pressed(bind_to_dik(action, 1)) then return true end
+	return false
 end
 
 local function back_mult(actor)
@@ -532,6 +547,9 @@ local function actor_on_update()
 			cause = "other"
 		end
 		drain_acc = 0
+		moved_noted = false
+		last_dir = nil
+		last_moved = 0
 		local allowed = cfg.enabled == true and cfg["allow_" .. cause] == true
 		log("wounded: cause=%s crawl=%s", tostring(cause), tostring(allowed))
 	end
@@ -545,7 +563,9 @@ local function actor_on_update()
 	end
 
 	local dirx, dirz, dir_scale = input_dir(actor)
+	last_dir = dirx and string.format("%.2f/%.2f x%.2f", dirx, dirz, dir_scale) or nil
 	if not dirx then
+		last_moved = 0
 		drain_acc = 0
 		return
 	end
@@ -562,7 +582,12 @@ local function actor_on_update()
 
 	local pos = actor:position()
 	local x, y, z, moved = move_crawl(actor, pos.x, pos.y, pos.z, dirx, dirz, speed * dt)
+	last_moved = moved
 	if moved > 0.0005 then
+		if not moved_noted then
+			moved_noted = true
+			log("crawling: speed=%.2f m/s, step=%.4f m", speed, moved)
+		end
 		actor:set_actor_position(vector():set(x, y, z), true, true)
 
 		local rate = cfg.drain_rate or 0
@@ -608,4 +633,8 @@ function print_status()
 	log("enabled=%s speed=%s hardmode=%s drain_rate=%s back_limit=%s | life=%s cause=%s hint=%s",
 		tostring(cfg.enabled), tostring(cfg.speed), tostring(cfg.hardmode), tostring(cfg.drain_rate),
 		tostring(cfg.limit_back_strafe), tostring(prev_life), tostring(cause), tostring(hint_show))
+	log("input: dir=%s last_step=%.4f m | keys fwd=%s back=%s left=%s right=%s",
+		tostring(last_dir), last_moved, tostring(key_down(key_bindings.kFWD)),
+		tostring(key_down(key_bindings.kBACK)), tostring(key_down(key_bindings.kL_STRAFE)),
+		tostring(key_down(key_bindings.kR_STRAFE)))
 end
